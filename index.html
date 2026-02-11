@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dungeon Vanguard - Treasure Edition</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #121212;
+            color: #eee;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            box-shadow: 0 0 50px rgba(0,0,0,0.7);
+            border: 4px solid #333;
+            border-radius: 8px;
+            background: #1a1a1a;
+        }
+
+        canvas {
+            display: block;
+            cursor: crosshair;
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            pointer-events: none;
+            text-shadow: 2px 2px 2px rgba(0,0,0,0.8);
+            z-index: 5;
+        }
+
+        .stat-label {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: #888;
+        }
+
+        .stat-value {
+            font-size: 18px;
+            font-weight: bold;
+            color: #fff;
+            margin-bottom: 8px;
+        }
+
+        #heart-container {
+            display: flex;
+            gap: 5px;
+            margin-bottom: 12px;
+            height: 24px;
+            align-items: center;
+        }
+
+        .heart-svg {
+            width: 24px;
+            height: 24px;
+            filter: drop-shadow(0 0 5px rgba(255, 50, 50, 0.5));
+        }
+
+        .screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.92);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            z-index: 20;
+        }
+
+        h1 {
+            font-size: 42px;
+            margin-bottom: 10px;
+            color: #ffcc00;
+            letter-spacing: 2px;
+        }
+
+        p {
+            font-size: 16px;
+            margin-bottom: 25px;
+            max-width: 450px;
+            color: #bbb;
+            line-height: 1.5;
+        }
+
+        button {
+            padding: 12px 35px;
+            font-size: 16px;
+            background: #ffcc00;
+            color: #000;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.2s, background 0.2s;
+            margin: 10px;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            background: #ffd633;
+        }
+
+        #upgrade-options {
+            display: flex;
+            gap: 20px;
+            margin-top: 10px;
+        }
+
+        .upgrade-card {
+            background: #252525;
+            border: 2px solid #444;
+            padding: 20px;
+            width: 180px;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .upgrade-card:hover {
+            border-color: #ffcc00;
+            transform: translateY(-5px);
+            background: #303030;
+            box-shadow: 0 5px 15px rgba(255, 204, 0, 0.2);
+        }
+
+        .upgrade-card h3 {
+            margin: 0 0 10px 0;
+            color: #ffcc00;
+            font-size: 18px;
+        }
+
+        .upgrade-card p {
+            font-size: 13px;
+            margin: 0;
+            color: #aaa;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="ui-overlay">
+        <div class="stat-label">Vanguard Vitality</div>
+        <div id="heart-container"></div>
+        
+        <div class="stat-label">Current Floor</div>
+        <div id="level-display" class="stat-value">1</div>
+        
+        <div class="stat-label">Weapon Power</div>
+        <div id="power-display" class="stat-value">10</div>
+    </div>
+
+    <!-- Start/Message Screen -->
+    <div id="message-screen" class="screen">
+        <h1 id="msg-title">DUNGEON VANGUARD</h1>
+        <p id="msg-desc">Navigate the shifting rooms. Purge the monsters. Find the hidden Treasure Room on each floor for powerful relics.</p>
+        <button id="start-btn">BEGIN EXPLORATION</button>
+    </div>
+
+    <!-- Upgrade Screen -->
+    <div id="upgrade-screen" class="screen hidden">
+        <h1 id="upgrade-title">GUARDIAN FELLED</h1>
+        <p id="upgrade-desc">A residual energy surges through you. Choose an enhancement.</p>
+        <div id="upgrade-options">
+            <!-- Buttons injected by JS -->
+        </div>
+    </div>
+</div>
+
+<script>
+    /**
+     * CONSTANTS & CONFIG
+     */
+    const CANVAS_WIDTH = 800;
+    const CANVAS_HEIGHT = 600;
+    const GRID_SIZE = 5; 
+    const HEART_DROP_CHANCE = 0.15; 
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = CANVAS_WIDTH;
+    canvas.height = CANVAS_HEIGHT;
+
+    // UI elements
+    const heartContainer = document.getElementById('heart-container');
+    const levelDisplay = document.getElementById('level-display');
+    const powerDisplay = document.getElementById('power-display');
+    const messageScreen = document.getElementById('message-screen');
+    const upgradeScreen = document.getElementById('upgrade-screen');
+    const upgradeTitle = document.getElementById('upgrade-title');
+    const upgradeDesc = document.getElementById('upgrade-desc');
+    const upgradeOptions = document.getElementById('upgrade-options');
+    const startBtn = document.getElementById('start-btn');
+
+    const HEART_SVG_HTML = `<svg class="heart-svg" viewBox="0 0 32 32" fill="#ff3333"><path d="M16 28.5L14.1 26.8C7.1 20.6 2.5 16.4 2.5 11.2C2.5 7 5.7 3.8 9.9 3.8C12.3 3.8 14.5 4.9 16 6.7C17.5 4.9 19.7 3.8 22.1 3.8C26.3 3.8 29.5 7 29.5 11.2C29.5 16.4 24.9 20.6 17.9 26.8L16 28.5Z"/></svg>`;
+
+    /**
+     * GAME STATE
+     */
+    let gameState = 'START';
+    let currentLevelNum = 1;
+    let dungeonMap = []; 
+    let currentRoomX = 0;
+    let currentRoomY = 0;
+
+    let player = {
+        x: CANVAS_WIDTH / 2,
+        y: CANVAS_HEIGHT / 2,
+        hearts: 3,
+        maxHearts: 3,
+        invincible: false,
+        invincibilityTimer: 0,
+        invincibilityDuration: 1000,
+        speed: 4.5,
+        radius: 14,
+        color: '#00ccff',
+        damage: 10,
+        bulletSpeed: 8,
+        fireRate: 175,
+        lastShot: 0
+    };
+
+    let enemies = [];
+    let bullets = [];
+    let particles = [];
+    let pickups = [];
+    let obstacles = [];
+    let treasure = null; // {x, y, radius, picked}
+    const keys = {};
+    const mouse = { x: 0, y: 0 };
+
+    /**
+     * LEVEL & MAP GENERATION
+     */
+    class Room {
+        constructor(x, y, type = 'normal') {
+            this.gridX = x;
+            this.gridY = y;
+            this.type = type; // 'start', 'normal', 'boss', 'treasure'
+            this.cleared = (type === 'start');
+            this.visited = (type === 'start');
+            this.enemiesSpawned = (type === 'start');
+            this.connections = { n: false, s: false, e: false, w: false };
+        }
+    }
+
+    function generateLevel(levelNum) {
+        dungeonMap = Array(GRID_SIZE).fill().map(() => Array(GRID_SIZE).fill(null));
+        let startX = 2, startY = 2;
+        let x = startX, y = startY;
+        dungeonMap[y][x] = new Room(x, y, 'start');
+        
+        const roomCount = 6 + (levelNum * 2);
+        let placedRooms = [dungeonMap[y][x]];
+        let placedCount = 1;
+        let lastRoom = null;
+
+        while (placedCount < roomCount) {
+            let dir = Math.floor(Math.random() * 4);
+            let nx = x, ny = y;
+            if (dir === 0) ny--; 
+            else if (dir === 1) ny++; 
+            else if (dir === 2) nx++; 
+            else if (dir === 3) nx--; 
+
+            if (nx >= 0 && nx < GRID_SIZE && ny >= 0 && ny < GRID_SIZE) {
+                if (!dungeonMap[ny][nx]) {
+                    const newRoom = new Room(nx, ny);
+                    dungeonMap[ny][nx] = newRoom;
+                    placedRooms.push(newRoom);
+                    placedCount++;
+                }
+                const current = dungeonMap[y][x];
+                const target = dungeonMap[ny][nx];
+                if (dir === 0) { current.connections.n = true; target.connections.s = true; }
+                if (dir === 1) { current.connections.s = true; target.connections.n = true; }
+                if (dir === 2) { current.connections.e = true; target.connections.w = true; }
+                if (dir === 3) { current.connections.w = true; target.connections.e = true; }
+                x = nx; y = ny;
+                lastRoom = target;
+            }
+        }
+
+        // DESIGNATE SPECIAL ROOMS
+        if (lastRoom) lastRoom.type = 'boss';
+        
+        // Pick one normal room (not start or boss) to be the treasure room
+        let candidates = placedRooms.filter(r => r.type === 'normal');
+        if (candidates.length > 0) {
+            let treasureRoom = candidates[Math.floor(Math.random() * candidates.length)];
+            treasureRoom.type = 'treasure';
+            treasureRoom.cleared = true; // Treasure rooms start cleared of monsters
+        }
+
+        currentRoomX = startX;
+        currentRoomY = startY;
+    }
+
+    /**
+     * OBSTACLE GENERATION
+     */
+    function spawnObstacles() {
+        obstacles = [];
+        const count = 4 + Math.floor(Math.random() * 5);
+        for(let i=0; i<count; i++) {
+            const w = 40 + Math.random() * 60;
+            const h = 40 + Math.random() * 60;
+            const x = 100 + Math.random() * (CANVAS_WIDTH - 200 - w);
+            const y = 100 + Math.random() * (CANVAS_HEIGHT - 200 - h);
+            
+            const distFromCenter = Math.hypot(x + w/2 - CANVAS_WIDTH/2, y + h/2 - CANVAS_HEIGHT/2);
+            if (distFromCenter < 120) continue; 
+            
+            obstacles.push({x, y, w, h});
+        }
+    }
+
+    /**
+     * COMBAT & ENEMIES
+     */
+    function spawnEnemiesForRoom(room) {
+        enemies = [];
+        pickups = [];
+        treasure = null;
+        if (room.type === 'treasure') {
+            treasure = { x: CANVAS_WIDTH/2, y: CANVAS_HEIGHT/2, radius: 20, picked: false };
+        }
+
+        if (room.cleared) return;
+
+        if (room.type === 'boss') {
+            enemies.push({
+                x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2,
+                hp: 250 * currentLevelNum, maxHp: 250 * currentLevelNum,
+                radius: 45, speed: 0.8 + (currentLevelNum * 0.15), 
+                color: '#ff0044', isBoss: true
+            });
+        } else {
+            const count = 3 + currentLevelNum + Math.floor(Math.random() * 3);
+            for (let i = 0; i < count; i++) {
+                let ex, ey;
+                do {
+                    ex = 50 + Math.random() * (CANVAS_WIDTH - 100);
+                    ey = 50 + Math.random() * (CANVAS_HEIGHT - 100);
+                } while(checkObstacleCollision(ex, ey, 20));
+
+                enemies.push({
+                    x: ex, y: ey,
+                    hp: 30 + (currentLevelNum * 15),
+                    maxHp: 30 + (currentLevelNum * 15),
+                    radius: 15 + Math.random() * 8,
+                    speed: 0.8 + (currentLevelNum * 0.1) + (Math.random() * 0.4),
+                    color: `hsl(${200 + Math.random() * 100}, 70%, 50%)`,
+                    isBoss: false
+                });
+            }
+        }
+        room.enemiesSpawned = true;
+    }
+
+    function checkObstacleCollision(px, py, radius) {
+        for(const ob of obstacles) {
+            const closestX = Math.max(ob.x, Math.min(px, ob.x + ob.w));
+            const closestY = Math.max(ob.y, Math.min(py, ob.y + ob.h));
+            const distance = Math.hypot(px - closestX, py - closestY);
+            if (distance < radius) return true;
+        }
+        return false;
+    }
+
+    /**
+     * INPUTS
+     */
+    window.addEventListener('keydown', e => keys[e.code] = true);
+    window.addEventListener('keyup', e => keys[e.code] = false);
+    canvas.addEventListener('mousemove', e => {
+        const rect = canvas.getBoundingClientRect();
+        mouse.x = e.clientX - rect.left;
+        mouse.y = e.clientY - rect.top;
+    });
+    canvas.addEventListener('mousedown', () => { if (gameState === 'PLAYING') shoot(); });
+    startBtn.addEventListener('click', initGame);
+
+    /**
+     * GAME ENGINE
+     */
+    function initGame() {
+        currentLevelNum = 1;
+        player.maxHearts = 3;
+        player.hearts = 3;
+        player.damage = 10;
+        player.speed = 4.5;
+        player.fireRate = 175; 
+        player.bulletSpeed = 8;
+        player.invincible = false;
+        
+        startLevel();
+        gameState = 'PLAYING';
+        messageScreen.classList.add('hidden');
+        upgradeScreen.classList.add('hidden');
+    }
+
+    function startLevel() {
+        generateLevel(currentLevelNum);
+        enterRoom(currentRoomX, currentRoomY, 'center');
+    }
+
+    function enterRoom(gx, gy, entrySide) {
+        currentRoomX = gx;
+        currentRoomY = gy;
+        const room = dungeonMap[gy][gx];
+        room.visited = true;
+        
+        bullets = [];
+        particles = [];
+        pickups = [];
+        
+        spawnObstacles();
+
+        if (entrySide === 'n') { player.x = CANVAS_WIDTH / 2; player.y = 60; }
+        else if (entrySide === 's') { player.x = CANVAS_WIDTH / 2; player.y = CANVAS_HEIGHT - 60; }
+        else if (entrySide === 'e') { player.x = CANVAS_WIDTH - 60; player.y = CANVAS_HEIGHT / 2; }
+        else if (entrySide === 'w') { player.x = 60; player.y = CANVAS_HEIGHT / 2; }
+        else { player.x = CANVAS_WIDTH/2; player.y = CANVAS_HEIGHT/2; }
+
+        spawnEnemiesForRoom(room);
+        updateUI();
+
+        player.invincible = true;
+        player.invincibilityTimer = Date.now();
+        player.invincibilityDuration = 2000; 
+    }
+
+    function shoot() {
+        const now = Date.now();
+        if (now - player.lastShot < player.fireRate) return;
+        player.lastShot = now;
+        
+        const dx = mouse.x - player.x;
+        const dy = mouse.y - player.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        
+        bullets.push({
+            x: player.x, y: player.y,
+            vx: (dx / dist) * player.bulletSpeed,
+            vy: (dy / dist) * player.bulletSpeed,
+            radius: 5, color: '#fff', damage: player.damage
+        });
+    }
+
+    function update() {
+        if (gameState !== 'PLAYING') return;
+
+        if (player.invincible) {
+            if (Date.now() - player.invincibilityTimer > player.invincibilityDuration) {
+                player.invincible = false;
+            }
+        }
+
+        let mx = 0, my = 0;
+        if (keys['KeyW'] || keys['ArrowUp']) my -= 1;
+        if (keys['KeyS'] || keys['ArrowDown']) my += 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+
+        if (mx !== 0 || my !== 0) {
+            const mag = Math.sqrt(mx * mx + my * my);
+            const nextX = player.x + (mx / mag) * player.speed;
+            const nextY = player.y + (my / mag) * player.speed;
+            
+            if (!checkObstacleCollision(nextX, player.y, player.radius)) {
+                player.x = nextX;
+            }
+            if (!checkObstacleCollision(player.x, nextY, player.radius)) {
+                player.y = nextY;
+            }
+        }
+
+        if (dungeonMap.length === 0) return;
+        const room = dungeonMap[currentRoomY][currentRoomX];
+        
+        if (room.cleared) {
+            if (player.y < 10 && room.connections.n) enterRoom(currentRoomX, currentRoomY - 1, 's');
+            if (player.y > CANVAS_HEIGHT - 10 && room.connections.s) enterRoom(currentRoomX, currentRoomY + 1, 'n');
+            if (player.x > CANVAS_WIDTH - 10 && room.connections.e) enterRoom(currentRoomX + 1, currentRoomY, 'w');
+            if (player.x < 10 && room.connections.w) enterRoom(currentRoomX - 1, currentRoomY, 'e');
+        }
+
+        // Treasure interaction
+        if (treasure && !treasure.picked) {
+            if (Math.hypot(player.x - treasure.x, player.y - treasure.y) < player.radius + treasure.radius) {
+                treasure.picked = true;
+                showUpgradeScreen('ANCIENT RELIC', 'You found a chest of forgotten power. Choose a blessing.');
+            }
+        }
+
+        player.x = Math.max(player.radius, Math.min(CANVAS_WIDTH - player.radius, player.x));
+        player.y = Math.max(player.radius, Math.min(CANVAS_HEIGHT - player.radius, player.y));
+
+        updateProjectiles();
+        updateEnemies();
+        updatePickups();
+        updateParticles();
+    }
+
+    function updateProjectiles() {
+        for (let i = bullets.length - 1; i >= 0; i--) {
+            const b = bullets[i];
+            b.x += b.vx; b.y += b.vy;
+            
+            if (b.x < 0 || b.x > CANVAS_WIDTH || b.y < 0 || b.y > CANVAS_HEIGHT) {
+                bullets.splice(i, 1); continue;
+            }
+
+            if (checkObstacleCollision(b.x, b.y, b.radius)) {
+                spawnExplosion(b.x, b.y, '#555', 3);
+                bullets.splice(i, 1);
+                continue;
+            }
+
+            for (let j = enemies.length - 1; j >= 0; j--) {
+                const e = enemies[j];
+                if (Math.hypot(b.x - e.x, b.y - e.y) < b.radius + e.radius) {
+                    e.hp -= b.damage;
+                    spawnExplosion(b.x, b.y, '#fff', 3);
+                    bullets.splice(i, 1);
+                    if (e.hp <= 0) {
+                        spawnExplosion(e.x, e.y, e.color, 15);
+                        if (Math.random() < HEART_DROP_CHANCE) {
+                            pickups.push({ x: e.x, y: e.y, radius: 10, type: 'heart' });
+                        }
+                        enemies.splice(j, 1);
+                        checkRoomClear();
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    function updateEnemies() {
+        enemies.forEach(e => {
+            const dx = player.x - e.x;
+            const dy = player.y - e.y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            const vx = (dx / dist) * e.speed;
+            const vy = (dy / dist) * e.speed;
+
+            if (!checkObstacleCollision(e.x + vx, e.y, e.radius)) e.x += vx;
+            if (!checkObstacleCollision(e.x, e.y + vy, e.radius)) e.y += vy;
+            
+            if (!player.invincible && dist < e.radius + player.radius) {
+                player.hearts--;
+                player.invincible = true;
+                player.invincibilityTimer = Date.now();
+                player.invincibilityDuration = 1000; 
+                updateUI();
+                spawnExplosion(player.x, player.y, '#ff0000', 10);
+                if (player.hearts <= 0) endGame('DEFEAT');
+            }
+        });
+    }
+
+    function updatePickups() {
+        for (let i = pickups.length - 1; i >= 0; i--) {
+            const p = pickups[i];
+            const dist = Math.hypot(player.x - p.x, player.y - p.y);
+            if (dist < player.radius + p.radius) {
+                if (p.type === 'heart') {
+                    if (player.hearts < player.maxHearts) {
+                        player.hearts++;
+                        spawnExplosion(p.x, p.y, '#ff3333', 10);
+                        pickups.splice(i, 1);
+                        updateUI();
+                    }
+                }
+            }
+        }
+    }
+
+    function checkRoomClear() {
+        if (enemies.length === 0) {
+            const room = dungeonMap[currentRoomY][currentRoomX];
+            room.cleared = true;
+            if (room.type === 'boss') {
+                if (currentLevelNum >= 3) endGame('WIN');
+                else showUpgradeScreen('GUARDIAN FELLED', 'The floor sentinel has been defeated. Choose your reward.');
+            }
+        }
+    }
+
+    function showUpgradeScreen(titleText, descText) {
+        gameState = 'UPGRADING';
+        upgradeScreen.classList.remove('hidden');
+        upgradeTitle.innerText = titleText;
+        upgradeDesc.innerText = descText;
+        upgradeOptions.innerHTML = '';
+        const pool = [
+            { t: 'Thermal Core', d: '+6 Damage', action: () => player.damage += 6 },
+            { t: 'Reflex Sync', d: '-15% Cooldown', action: () => player.fireRate *= 0.85 },
+            { t: 'Kinetic Drive', d: '+1.0 Speed', action: () => player.speed += 1 },
+            { t: 'Vitality Core', d: '+1 Max Heart', action: () => { player.maxHearts++; player.hearts = player.maxHearts; } }
+        ];
+        const selected = pool.sort(() => 0.5 - Math.random()).slice(0, 2);
+        selected.forEach(up => {
+            const card = document.createElement('div');
+            card.className = 'upgrade-card';
+            card.innerHTML = `<h3>${up.t}</h3><p>${up.d}</p>`;
+            card.onclick = () => { up.action(); proceedGame(); };
+            upgradeOptions.appendChild(card);
+        });
+    }
+
+    function proceedGame() {
+        upgradeScreen.classList.add('hidden');
+        gameState = 'PLAYING';
+        // Only proceed to next level if we were in the boss room
+        const room = dungeonMap[currentRoomY][currentRoomX];
+        if (room.type === 'boss') {
+            currentLevelNum++;
+            startLevel();
+        }
+    }
+
+    function endGame(type) {
+        gameState = type;
+        messageScreen.classList.remove('hidden');
+        if (type === 'WIN') {
+            msgTitle.innerText = "ASCENDED";
+            msgDesc.innerText = "You have cleared the 3rd floor. The dungeon is purged.";
+        } else {
+            msgTitle.innerText = "VANGUARD FALLEN";
+            msgDesc.innerText = `You perished on floor ${currentLevelNum}.`;
+        }
+        startBtn.innerText = "REINITIALIZE";
+    }
+
+    function updateUI() {
+        heartContainer.innerHTML = '';
+        for (let i = 0; i < player.maxHearts; i++) {
+            const wrapper = document.createElement('div');
+            wrapper.style.opacity = i < player.hearts ? '1' : '0.2';
+            wrapper.innerHTML = HEART_SVG_HTML;
+            heartContainer.appendChild(wrapper);
+        }
+        levelDisplay.innerText = currentLevelNum;
+        powerDisplay.innerText = Math.round(player.damage);
+    }
+
+    function draw() {
+        ctx.fillStyle = '#0f0f0f';
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+        ctx.strokeStyle = '#1a1a1a';
+        ctx.lineWidth = 1;
+        for(let i=0; i<CANVAS_WIDTH; i+=50) { ctx.beginPath(); ctx.moveTo(i,0); ctx.lineTo(i,CANVAS_HEIGHT); ctx.stroke(); }
+        for(let i=0; i<CANVAS_HEIGHT; i+=50) { ctx.beginPath(); ctx.moveTo(0,i); ctx.lineTo(CANVAS_WIDTH,i); ctx.stroke(); }
+
+        ctx.fillStyle = '#333';
+        ctx.strokeStyle = '#444';
+        ctx.lineWidth = 2;
+        obstacles.forEach(ob => {
+            ctx.fillRect(ob.x, ob.y, ob.w, ob.h);
+            ctx.strokeRect(ob.x, ob.y, ob.w, ob.h);
+        });
+
+        if (dungeonMap.length > 0 && dungeonMap[currentRoomY] && dungeonMap[currentRoomY][currentRoomX]) {
+            const room = dungeonMap[currentRoomY][currentRoomX];
+            
+            // Draw Doors
+            const directions = [
+                { k: 'n', x: CANVAS_WIDTH/2 - 40, y: 0, w: 80, h: 10, nx: currentRoomX, ny: currentRoomY-1 },
+                { k: 's', x: CANVAS_WIDTH/2 - 40, y: CANVAS_HEIGHT-10, w: 80, h: 10, nx: currentRoomX, ny: currentRoomY+1 },
+                { k: 'e', x: CANVAS_WIDTH-10, y: CANVAS_HEIGHT/2 - 40, w: 10, h: 80, nx: currentRoomX+1, ny: currentRoomY },
+                { k: 'w', x: 0, y: CANVAS_HEIGHT/2 - 40, w: 10, h: 80, nx: currentRoomX-1, ny: currentRoomY }
+            ];
+
+            directions.forEach(d => {
+                if (room.connections[d.k]) {
+                    const neighbor = dungeonMap[d.ny] ? dungeonMap[d.ny][d.nx] : null;
+                    const isBossEntry = neighbor && neighbor.type === 'boss';
+                    
+                    if (room.cleared) {
+                        ctx.fillStyle = isBossEntry ? '#ffcc00' : '#00ffcc';
+                    } else {
+                        ctx.fillStyle = isBossEntry ? '#994400' : '#ff4444';
+                    }
+                    ctx.fillRect(d.x, d.y, d.w, d.h);
+                }
+            });
+
+            ctx.fillStyle = '#1a1a1a';
+            ctx.font = 'bold 80px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText(room.type.toUpperCase(), CANVAS_WIDTH/2, CANVAS_HEIGHT/2 + 30);
+        }
+
+        // Draw Treasure
+        if (treasure && !treasure.picked) {
+            ctx.fillStyle = '#ffcc00';
+            ctx.fillRect(treasure.x - 15, treasure.y - 10, 30, 20);
+            ctx.strokeStyle = '#000';
+            ctx.strokeRect(treasure.x - 15, treasure.y - 10, 30, 20);
+            ctx.fillStyle = '#000';
+            ctx.fillRect(treasure.x - 15, treasure.y - 5, 30, 2);
+            // Shine effect
+            ctx.shadowBlur = 15; ctx.shadowColor = '#ffcc00';
+            ctx.strokeRect(treasure.x - 15, treasure.y - 10, 30, 20);
+            ctx.shadowBlur = 0;
+        }
+
+        pickups.forEach(p => {
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            const scale = 0.6 + Math.sin(Date.now() / 200) * 0.1;
+            ctx.scale(scale, scale);
+            ctx.fillStyle = '#ff3333';
+            ctx.beginPath();
+            ctx.moveTo(0, 5);
+            ctx.bezierCurveTo(-10, -10, -20, 0, 0, 15);
+            ctx.bezierCurveTo(20, 0, 10, -10, 0, 5);
+            ctx.fill();
+            ctx.restore();
+        });
+
+        particles.forEach(p => {
+            ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+            ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.globalAlpha = 1.0;
+
+        if (!player.invincible || Math.floor(Date.now() / 100) % 2 === 0) {
+            ctx.save();
+            ctx.translate(player.x, player.y);
+            ctx.rotate(Math.atan2(mouse.y - player.y, mouse.x - player.x));
+            ctx.fillStyle = player.color;
+            ctx.beginPath(); ctx.arc(0, 0, player.radius, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#fff'; ctx.fillRect(player.radius - 2, -2, 10, 4);
+            ctx.restore();
+        }
+
+        bullets.forEach(b => {
+            ctx.fillStyle = b.color;
+            ctx.beginPath(); ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2); ctx.fill();
+        });
+
+        enemies.forEach(e => {
+            ctx.fillStyle = e.color;
+            ctx.beginPath(); ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2); ctx.fill();
+            if (e.hp < e.maxHp) {
+                ctx.fillStyle = '#444'; ctx.fillRect(e.x - e.radius, e.y - e.radius - 10, e.radius*2, 4);
+                ctx.fillStyle = '#ff0000'; ctx.fillRect(e.x - e.radius, e.y - e.radius - 10, (e.radius*2) * (e.hp/e.maxHp), 4);
+            }
+        });
+
+        drawMiniMap();
+        requestAnimationFrame(() => { update(); draw(); });
+    }
+
+    function drawMiniMap() {
+        if (dungeonMap.length === 0) return;
+        const padding = 20, size = 15;
+        const startX = CANVAS_WIDTH - (GRID_SIZE * size) - padding;
+        const startY = padding;
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(startX - 5, startY - 5, (GRID_SIZE * size) + 10, (GRID_SIZE * size) + 10);
+        for(let gy=0; gy<GRID_SIZE; gy++) {
+            for(let gx=0; gx<GRID_SIZE; gx++) {
+                const r = dungeonMap[gy][gx];
+                if (!r || !r.visited) continue;
+                ctx.fillStyle = (gx === currentRoomX && gy === currentRoomY) ? '#00ccff' : 
+                                (r.type === 'boss' ? '#ff0044' : (r.type === 'treasure' ? '#ffcc00' : '#555'));
+                ctx.fillRect(startX + gx * size + 1, startY + gy * size + 1, size - 2, size - 2);
+            }
+        }
+    }
+
+    function spawnExplosion(x, y, color, count) {
+        for(let i=0; i<count; i++) {
+            particles.push({
+                x, y, vx: (Math.random()-0.5)*8, vy: (Math.random()-0.5)*8,
+                life: 1.0, decay: 0.03 + Math.random()*0.05, color
+            });
+        }
+    }
+    function updateParticles() {
+        for(let i=particles.length-1; i>=0; i--) {
+            const p = particles[i];
+            p.x += p.vx; p.y += p.vy; p.life -= p.decay;
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+    }
+
+    window.onload = function() { 
+        draw(); 
+    };
+</script>
+</body>
+</html>
